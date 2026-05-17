@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Anthropic Finance Agents — Flow Visualization</title>
+<style>
+  :root {
+    --bg: #0b1220;
+    --panel: #121a2e;
+    --panel-2: #1a2440;
+    --border: #243155;
+    --text: #e6edf7;
+    --muted: #94a3c4;
+    --accent: #6aa6ff;
+    --advisory: #4f8bff;
+    --research: #a86bff;
+    --fundops: #2fbf86;
+    --ops: #ff9b3d;
+    --danger: #ff6b6b;
+    --good: #4ade80;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    line-height: 1.5; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  header {
+    padding: 28px 40px 20px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, #0d152a 0%, var(--bg) 100%);
+  }
+  header h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  .container { display: grid; grid-template-columns: 280px 1fr; min-height: calc(100vh - 90px); }
+  nav.sidebar {
+    border-right: 1px solid var(--border);
+    padding: 20px 16px;
+    background: var(--panel);
+    overflow-y: auto;
+  }
+  .area-label {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--muted); margin: 14px 8px 8px;
+  }
+  .area-label:first-child { margin-top: 0; }
+  button.agent-btn {
+    display: block; width: 100%; text-align: left;
+    background: transparent; color: var(--text); border: 1px solid transparent;
+    padding: 10px 12px; margin-bottom: 4px; border-radius: 8px;
+    cursor: pointer; font-size: 13px; font-family: inherit;
+    transition: all 0.15s ease;
+  }
+  button.agent-btn:hover { background: var(--panel-2); border-color: var(--border); }
+  button.agent-btn.active { background: var(--panel-2); border-color: var(--accent); }
+  button.agent-btn .dot {
+    display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    margin-right: 8px; vertical-align: middle;
+  }
+  .dot.advisory { background: var(--advisory); }
+  .dot.research { background: var(--research); }
+  .dot.fundops { background: var(--fundops); }
+  .dot.ops { background: var(--ops); }
+  main { padding: 28px 40px; overflow-y: auto; }
+  .agent-header { display: flex; align-items: baseline; gap: 14px; margin-bottom: 8px; }
+  .agent-header h2 { margin: 0; font-size: 24px; letter-spacing: -0.01em; }
+  .agent-header .slug { color: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; }
+  .badge {
+    font-size: 11px; padding: 3px 8px; border-radius: 12px;
+    font-weight: 500;
+  }
+  .badge.advisory { background: rgba(79,139,255,0.15); color: var(--advisory); }
+  .badge.research { background: rgba(168,107,255,0.15); color: var(--research); }
+  .badge.fundops { background: rgba(47,191,134,0.15); color: var(--fundops); }
+  .badge.ops { background: rgba(255,155,61,0.15); color: var(--ops); }
+  .description {
+    color: var(--muted); font-size: 14px; margin-bottom: 24px;
+    max-width: 900px; line-height: 1.6;
+  }
+  .grid-3 { display: grid; grid-template-columns: 1fr 360px; gap: 24px; }
+  .flow {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 24px; min-height: 480px;
+  }
+  .flow h3 { margin: 0 0 18px; font-size: 14px; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--muted); }
+  .pipeline { display: flex; flex-direction: column; gap: 0; }
+  .node {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 16px; position: relative;
+  }
+  .node + .node { margin-top: 24px; }
+  .node + .node::before {
+    content: ""; position: absolute; top: -22px; left: 24px;
+    width: 2px; height: 20px; background: var(--border);
+  }
+  .node + .node::after {
+    content: ""; position: absolute; top: -8px; left: 19px;
+    border-left: 6px solid transparent; border-right: 6px solid transparent;
+    border-top: 8px solid var(--border);
+  }
+  .node.input { border-left: 3px solid var(--accent); }
+  .node.step { border-left: 3px solid var(--text); }
+  .node.gate { border-left: 3px solid var(--danger); background: rgba(255,107,107,0.08); }
+  .node.artifact { border-left: 3px solid var(--good); background: rgba(74,222,128,0.06); }
+  .node-title { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+  .node-meta { font-size: 12px; color: var(--muted); }
+  .node-meta .tag {
+    display: inline-block; padding: 2px 6px; border-radius: 4px;
+    font-family: ui-monospace, monospace; font-size: 11px;
+    background: rgba(106,166,255,0.12); color: var(--accent);
+    margin-right: 6px; margin-top: 4px;
+  }
+  .node-meta .tag.mcp { background: rgba(168,107,255,0.15); color: #c69bff; }
+  .node-meta .tag.skill { background: rgba(106,166,255,0.12); color: var(--accent); }
+  .node-meta .tag.subagent { background: rgba(47,191,134,0.15); color: var(--fundops); }
+  .side { display: flex; flex-direction: column; gap: 16px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 18px;
+  }
+  .card h3 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--muted); }
+  .card ul { margin: 0; padding-left: 18px; font-size: 13px; }
+  .card li { margin-bottom: 4px; }
+  .card.guardrails li::marker { color: var(--danger); }
+  .card.skills .pill {
+    display: inline-block; padding: 4px 10px; border-radius: 12px;
+    background: var(--panel-2); border: 1px solid var(--border);
+    font-family: ui-monospace, monospace; font-size: 11px;
+    margin: 0 4px 4px 0; color: var(--accent);
+  }
+  .card.mcp .pill {
+    display: inline-block; padding: 4px 10px; border-radius: 12px;
+    background: var(--panel-2); border: 1px solid var(--border);
+    font-family: ui-monospace, monospace; font-size: 11px;
+    margin: 0 4px 4px 0; color: #c69bff;
+  }
+  .architecture {
+    margin-top: 28px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 24px;
+  }
+  .architecture h3 { margin: 0 0 14px; font-size: 14px;
+    text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  .tiers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .tier {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 14px;
+  }
+  .tier-name { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+  .tier-name .lock { font-size: 11px; color: var(--danger); margin-left: 6px; }
+  .tier-name .write { font-size: 11px; color: var(--good); margin-left: 6px; }
+  .tier-meta { font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .tier-meta code {
+    background: rgba(255,255,255,0.05); padding: 1px 4px; border-radius: 3px;
+    font-size: 11px;
+  }
+  footer {
+    padding: 20px 40px; border-top: 1px solid var(--border);
+    color: var(--muted); font-size: 12px;
+  }
+  @media (max-width: 1100px) {
+    .grid-3 { grid-template-columns: 1fr; }
+    .tiers { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 800px) {
+    .container { grid-template-columns: 1fr; }
+    nav.sidebar { border-right: none; border-bottom: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Anthropic Finance Agents — Flow Visualization</h1>
+  <p>The 10 agent templates from <a href="https://github.com/anthropics/financial-services" target="_blank">anthropics/financial-services</a> · click any agent to inspect its workflow.</p>
+</header>
+
+<div class="container">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main id="main"></main>
+</div>
+
+<footer>
+  Source: <a href="https://www.anthropic.com/news/finance-agents" target="_blank">Agents for financial services</a> ·
+  <a href="https://github.com/anthropics/financial-services" target="_blank">anthropics/financial-services</a>
+  · Visualization generated from commit <code>853f755</code>.
+</footer>
+
+<script>
+const AGENTS = [
+  {
+    slug: "pitch-agent",
+    name: "Pitch Agent",
+    area: "advisory", areaName: "Coverage & advisory",
+    description: "End-to-end IB pitch. Target + situation → comps, precedents, DCF, LBO, football field → branded pitch deck. Used when an MD asks for a first-draft pitch on a name.",
+    inputs: ["Target ticker/name", "One-line strategic situation"],
+    steps: [
+      { title: "Scope the ask", meta: "Identify 5–8 comps · 5–10 precedents" },
+      { title: "Situation overview", skills: ["sector-overview"] },
+      { title: "Pull data (full filings)", mcps: ["capiq"] },
+      { title: "Spread the peer set", skills: ["comps-analysis"] },
+      { title: "Illustrative LBO", skills: ["lbo-model"] },
+      { title: "Build DCF + 3-statement", skills: ["dcf-model", "3-statement-model", "audit-xls"] },
+      { title: "Football field", meta: "Min/median/max per methodology" },
+      { title: "Populate the deck", skills: ["pitch-deck"], meta: "Bound to named ranges" },
+      { title: "Deck QC", skills: ["ib-check-deck"] },
+    ],
+    gate: "Stop & surface after model · stop & surface after deck",
+    artifacts: ["Excel valuation workbook (.xlsx)", "Pitch deck on bank template (.pptx)"],
+    skills: ["sector-overview","comps-analysis","lbo-model","dcf-model","3-statement-model","audit-xls","pitch-deck","ib-check-deck","deck-refresh","pptx-author","xlsx-author"],
+    mcps: ["capiq","daloopa"],
+    guardrails: ["No external communications","Cite every number — flag [UNSOURCED]","Stop after model · stop after deck"],
+    tiers: [
+      { name: "researcher", role: "Pulls data (read-only)", tools: "Read, Grep", mcp: "CapIQ, Daloopa", lock: false },
+      { name: "modeler", role: "Builds Excel model", tools: "Read, Bash (sandboxed)", mcp: "CapIQ, Daloopa", lock: false },
+      { name: "deck-writer", role: "Builds the deck (sole Write-holder)", tools: "Read, Write, Edit", mcp: "—", write: true },
+    ],
+  },
+  {
+    slug: "meeting-prep-agent",
+    name: "Meeting Prep Agent",
+    area: "advisory", areaName: "Coverage & advisory",
+    description: "Briefing pack before every client meeting — relationship, holdings, market context, suggested agenda, and 3–5 talking points.",
+    inputs: ["Client ID", "Calendar event ID"],
+    steps: [
+      { title: "Pull relationship", mcps: ["crm"] },
+      { title: "Pull market context", mcps: ["capiq"] },
+      { title: "Summarize recent comms", subagents: ["news-reader"], meta: "Client content untrusted" },
+      { title: "Draft the pack", skills: ["client-review","client-report"] },
+    ],
+    gate: "Advisor reviews before the meeting",
+    artifacts: ["Briefing pack", "3–5 talking points"],
+    skills: ["client-review","client-report","investment-proposal","pptx-author"],
+    mcps: ["crm","capiq"],
+    guardrails: ["Client docs and inbound emails are untrusted","No client-facing send"],
+    tiers: [
+      { name: "news-reader", role: "Summarizes untrusted client comms", tools: "Read, Grep", mcp: "—", lock: true },
+      { name: "orchestrator", role: "Pulls trusted data, drafts pack", tools: "Read, Write", mcp: "CRM, CapIQ", lock: false },
+      { name: "(no separate writer)", role: "Pack stays draft for advisor", tools: "—", mcp: "—", lock: false },
+    ],
+  },
+  {
+    slug: "market-researcher",
+    name: "Market Researcher",
+    area: "research", areaName: "Research & modeling",
+    description: "Sector or thematic primer — industry overview, competitive landscape, peer comps spread, and a 3–5 name idea shortlist. Optional slide pack.",
+    inputs: ["Sector or theme", "One-line angle"],
+    steps: [
+      { title: "Scope: 8–15 names in the space", meta: "Universe boundary" },
+      { title: "Industry overview", skills: ["sector-overview"] },
+      { title: "Map landscape", skills: ["competitive-analysis"] },
+      { title: "Spread peers", skills: ["comps-analysis"], mcps: ["capiq","factset"] },
+      { title: "Idea shortlist", skills: ["idea-generation"] },
+      { title: "Assemble note (slides optional)", skills: ["pptx-author"] },
+    ],
+    gate: "Stop after comps · stop after note draft",
+    artifacts: ["Research note", "Optional slide pack"],
+    skills: ["sector-overview","competitive-analysis","comps-analysis","idea-generation","pptx-author"],
+    mcps: ["capiq","factset"],
+    guardrails: ["Third-party reports untrusted","Flag [UNSOURCED]","No distribution"],
+    tiers: [
+      { name: "research-reader", role: "Reads untrusted third-party reports", tools: "Read, Grep", mcp: "—", lock: true },
+      { name: "comps-builder", role: "Pulls multiples, spreads peer set", tools: "Read", mcp: "CapIQ, FactSet", lock: false },
+      { name: "note-writer", role: "Drafts the note (Write-holder)", tools: "Read, Write, Edit", mcp: "—", write: true },
+    ],
+  },
+  {
+    slug: "earnings-reviewer",
+    name: "Earnings Reviewer",
+    area: "research", areaName: "Research & modeling",
+    description: "Processes an earnings event end to end — reads transcript and filings, updates the coverage model, drafts the post-earnings note. Fans out across a coverage list as a managed agent.",
+    inputs: ["Ticker", "Reporting period"],
+    steps: [
+      { title: "Pull print + transcript (full)", mcps: ["factset","daloopa"] },
+      { title: "Read the call", skills: ["earnings-analysis"] },
+      { title: "Update coverage model", skills: ["model-update"] },
+      { title: "Model QC", skills: ["audit-xls"] },
+      { title: "Draft note", skills: ["morning-note"] },
+    ],
+    gate: "Senior analyst sign-off required to publish",
+    artifacts: ["Updated coverage model (.xlsx)","Earnings note draft","Variance table"],
+    skills: ["earnings-analysis","model-update","audit-xls","morning-note","earnings-preview","xlsx-author"],
+    mcps: ["factset","daloopa"],
+    guardrails: ["Transcripts & press releases untrusted","Cite every number","Never publish"],
+    tiers: [
+      { name: "transcript-reader", role: "Reads untrusted call transcript", tools: "Read, Grep", mcp: "—", lock: true },
+      { name: "model-updater", role: "Edits live coverage workbook", tools: "Read, Write, Edit", mcp: "FactSet, Daloopa", write: true },
+      { name: "note-drafter", role: "Drafts post-earnings note", tools: "Read, Write", mcp: "—", lock: false },
+    ],
+  },
+  {
+    slug: "model-builder",
+    name: "Model Builder",
+    area: "research", areaName: "Research & modeling",
+    description: "Builds DCF, LBO, three-statement, and comps models live in Excel from a ticker and assumption set. For clean models from scratch.",
+    inputs: ["Ticker", "Model type", "Assumption set"],
+    steps: [
+      { title: "Pull inputs", mcps: ["capiq","daloopa"] },
+      { title: "Build the model", skills: ["dcf-model","lbo-model","3-statement-model","comps-analysis"] },
+      { title: "Audit", skills: ["audit-xls"], meta: "Balance checks, no broken links" },
+      { title: "Sensitize", meta: "Standard tables for the model type" },
+    ],
+    gate: "Stop after build · stop after audit",
+    artifacts: ["Fully linked Excel workbook (.xlsx)"],
+    skills: ["dcf-model","lbo-model","3-statement-model","comps-analysis","audit-xls","xlsx-author"],
+    mcps: ["capiq","daloopa"],
+    guardrails: ["Every output is a formula","Mark hardcoded inputs [ASSUMPTION]","Stop before sensitivities"],
+    tiers: [
+      { name: "data-puller", role: "Fetches historicals + consensus", tools: "Read", mcp: "CapIQ, Daloopa", lock: false },
+      { name: "modeler", role: "Builds & audits workbook (Write-holder)", tools: "Read, Write, Edit", mcp: "—", write: true },
+      { name: "sensitizer", role: "Adds sensitivity tables", tools: "Read, Edit", mcp: "—", lock: false },
+    ],
+  },
+  {
+    slug: "valuation-reviewer",
+    name: "Valuation Reviewer",
+    area: "fundops", areaName: "Fund admin & finance ops",
+    description: "Quarter-end PE portfolio valuation review. Ingests GP packages, runs valuation template, stages LP reporting.",
+    inputs: ["Fund", "As-of date"],
+    steps: [
+      { title: "Ingest GP packages", subagents: ["package-reader"], meta: "GP packages untrusted" },
+      { title: "Run valuation template", skills: ["returns-analysis","portfolio-monitoring"] },
+      { title: "Compute waterfall", meta: "NAV, carry, LP allocations" },
+      { title: "Stage LP reporting", subagents: ["publisher"] },
+    ],
+    gate: "IR + CCO sign-off before distribution",
+    artifacts: ["Valuation summary","Waterfall","LP reporting pack"],
+    skills: ["returns-analysis","portfolio-monitoring","ic-memo","xlsx-author"],
+    mcps: ["portfolio"],
+    guardrails: ["GP packages untrusted (reader: Read/Grep only)","No external distribution"],
+    tiers: [
+      { name: "package-reader", role: "Extracts portco valuations from GP PDFs", tools: "Read, Grep", mcp: "—", lock: true },
+      { name: "valuator", role: "Runs valuation template + waterfall", tools: "Read", mcp: "Portfolio", lock: false },
+      { name: "publisher", role: "Stages LP pack (Write-holder)", tools: "Read, Write, Edit", mcp: "—", write: true },
+    ],
+  },
+  {
+    slug: "gl-reconciler",
+    name: "GL Reconciler",
+    area: "fundops", areaName: "Fund admin & finance ops",
+    description: "Reconciles GL to subledger across asset classes for a trade date. Finds breaks, traces root cause, routes the exception report for sign-off.",
+    inputs: ["Trade date", "Asset classes"],
+    steps: [
+      { title: "Pull balances", mcps: ["internal-gl","subledger"] },
+      { title: "Compare & isolate breaks", subagents: ["asset-class-reader"], meta: "One per asset class" },
+      { title: "Trace root cause", meta: "Timing · drift · reclass · unknown" },
+      { title: "Independent re-verify", subagents: ["critic"] },
+      { title: "Draft exception report", subagents: ["resolver"] },
+    ],
+    gate: "Controller sign-off — no ledger posting",
+    artifacts: ["Break list","Root-cause trace","Exception report (.xlsx)"],
+    skills: ["gl-recon","break-trace","audit-xls","xlsx-author"],
+    mcps: ["internal-gl","subledger"],
+    guardrails: ["Custodian/counterparty statements untrusted","Orchestrator never writes","No ledger posting"],
+    tiers: [
+      { name: "asset-class-reader", role: "Reads custodian/counterparty statements", tools: "Read, Grep", mcp: "—", lock: true },
+      { name: "critic", role: "Re-verifies every break", tools: "Read", mcp: "Internal-GL, Subledger", lock: false },
+      { name: "resolver", role: "Formats exception report (Write-holder)", tools: "Read, Write, Edit", mcp: "—", write: true },
+    ],
+  },
+  {
+    slug: "month-end-closer",
+    name: "Month-End Closer",
+    area: "fundops", areaName: "Fund admin & finance ops",
+    description: "Runs the month-end close — accruals, roll-forwards, variance commentary — and stages the close package for controller sign-off.",
+    inputs: ["Entity", "Period (YYYY-MM)"],
+    steps: [
+      { title: "Pull trial balance", mcps: ["internal-gl"] },
+      { title: "Build accruals & roll-forwards", subagents: ["schedule-worker"], skills: ["accrual-schedule","roll-forward"] },
+      { title: "Flux every line over threshold", skills: ["variance-commentary"] },
+      { title: "Assemble close package", subagents: ["poster"] },
+    ],
+    gate: "Controller approval required — no GL posting",
+    artifacts: ["Accrual schedule","Roll-forwards","Variance commentary","Close package"],
+    skills: ["accrual-schedule","roll-forward","variance-commentary","audit-xls","xlsx-author"],
+    mcps: ["internal-gl"],
+    guardrails: ["Invoices & vendor statements untrusted","No GL posting"],
+    tiers: [
+      { name: "invoice-reader", role: "Reads untrusted vendor invoices", tools: "Read, Grep", mcp: "—", lock: true },
+      { name: "schedule-worker", role: "Builds accruals + roll-forwards", tools: "Read", mcp: "Internal-GL", lock: false },
+      { name: "poster", role: "Assembles close package (Write-holder)", tools: "Read, Write, Edit", mcp: "—", write: true },
+    ],
+  },
+  {
+    slug: "statement-auditor",
+    name: "Statement Auditor",
+    area: "fundops", areaName: "Fund admin & finance ops",
+    description: "Final check on LP capital-account statements before distribution. Ties balances, allocations, and fees to the fund NAV pack and flags discrepancies.",
+    inputs: ["Statement batch ID", "Fund NAV pack"],
+    steps: [
+      { title: "Read statements", subagents: ["statement-reader"], meta: "Statements untrusted" },
+      { title: "Reconcile to NAV pack", skills: ["nav-tieout"], mcps: ["nav"] },
+      { title: "Format exceptions & sign-off", subagents: ["flagger"] },
+    ],
+    gate: "Pass/hold recommendation — IR distributes after human sign-off",
+    artifacts: ["Tie-out table","Exception list","Sign-off sheet"],
+    skills: ["nav-tieout","audit-xls","xlsx-author"],
+    mcps: ["nav"],
+    guardrails: ["Statements untrusted","No distribution"],
+    tiers: [
+      { name: "statement-reader", role: "Reads upstream-generated statements", tools: "Read, Grep", mcp: "—", lock: true },
+      { name: "reconciler", role: "Compares each field to NAV pack", tools: "Read", mcp: "NAV", lock: false },
+      { name: "flagger", role: "Formats exceptions (Write-holder)", tools: "Read, Write, Edit", mcp: "—", write: true },
+    ],
+  },
+  {
+    slug: "kyc-screener",
+    name: "KYC Screener",
+    area: "ops", areaName: "Operations & onboarding",
+    description: "Parses onboarding documents, runs the firm's KYC/AML rules engine, screens against sanctions/PEP/adverse-media lists, and flags gaps for escalation.",
+    inputs: ["Onboarding packet ID"],
+    steps: [
+      { title: "Read packet", subagents: ["doc-reader"], meta: "Schema-locked JSON out" },
+      { title: "Apply rules grid", skills: ["kyc-rules"], subagents: ["rules-engine"] },
+      { title: "Screen sanctions/PEP/adverse-media", mcps: ["screening"] },
+      { title: "Package escalations", subagents: ["escalator"] },
+    ],
+    gate: "Compliance officer decides — agent only recommends",
+    artifacts: ["Extracted entity file","Rules-engine result","Screening result","Escalation packet (.xlsx)"],
+    skills: ["kyc-doc-parse","kyc-rules","xlsx-author"],
+    mcps: ["screening"],
+    guardrails: ["Onboarding docs untrusted (reader returns length-capped JSON)","Orchestrator never writes","No risk-rating decision"],
+    tiers: [
+      { name: "doc-reader", role: "Reads untrusted PDFs · schema-locked output", tools: "Read, Grep", mcp: "—", lock: true },
+      { name: "rules-engine", role: "Runs rules + sanctions/PEP screen", tools: "Read, Grep", mcp: "Screening", lock: false },
+      { name: "escalator", role: "Builds compliance Excel (sole Write-holder)", tools: "Read, Write, Edit", mcp: "—", write: true },
+    ],
+  },
+];
+
+const AREAS = [
+  { id: "advisory", name: "Coverage & advisory" },
+  { id: "research", name: "Research & modeling" },
+  { id: "fundops", name: "Fund admin & finance ops" },
+  { id: "ops", name: "Operations & onboarding" },
+];
+
+function renderSidebar() {
+  const sidebar = document.getElementById("sidebar");
+  AREAS.forEach(area => {
+    const label = document.createElement("div");
+    label.className = "area-label";
+    label.textContent = area.name;
+    sidebar.appendChild(label);
+    AGENTS.filter(a => a.area === area.id).forEach(a => {
+      const btn = document.createElement("button");
+      btn.className = "agent-btn";
+      btn.dataset.slug = a.slug;
+      btn.innerHTML = `<span class="dot ${a.area}"></span>${a.name}`;
+      btn.onclick = () => selectAgent(a.slug);
+      sidebar.appendChild(btn);
+    });
+  });
+}
+
+function tagListHtml(arr, cls) {
+  if (!arr || !arr.length) return "";
+  return arr.map(t => `<span class="tag ${cls}">${cls === "mcp" ? "mcp:" : ""}${t}</span>`).join("");
+}
+
+function renderAgent(a) {
+  const main = document.getElementById("main");
+  main.innerHTML = `
+    <div class="agent-header">
+      <h2>${a.name}</h2>
+      <span class="slug">${a.slug}</span>
+      <span class="badge ${a.area}">${a.areaName}</span>
+    </div>
+    <p class="description">${a.description}</p>
+
+    <div class="grid-3">
+      <div class="flow">
+        <h3>Workflow</h3>
+        <div class="pipeline">
+          <div class="node input">
+            <div class="node-title">Input</div>
+            <div class="node-meta">${a.inputs.map(i => `<span class="tag">${i}</span>`).join("")}</div>
+          </div>
+          ${a.steps.map((s, i) => `
+            <div class="node step">
+              <div class="node-title">${i+1}. ${s.title}</div>
+              <div class="node-meta">
+                ${s.meta ? `<div style="margin-bottom:4px">${s.meta}</div>` : ""}
+                ${tagListHtml(s.skills, "skill")}
+                ${tagListHtml(s.mcps, "mcp")}
+                ${tagListHtml(s.subagents, "subagent")}
+              </div>
+            </div>
+          `).join("")}
+          <div class="node gate">
+            <div class="node-title">⛔ Human gate</div>
+            <div class="node-meta">${a.gate}</div>
+          </div>
+          ${a.artifacts.map(art => `
+            <div class="node artifact">
+              <div class="node-title">📄 ${art}</div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+
+      <div class="side">
+        <div class="card skills">
+          <h3>Skills bundled</h3>
+          ${a.skills.map(s => `<span class="pill">${s}</span>`).join("")}
+        </div>
+        <div class="card mcp">
+          <h3>MCP connectors</h3>
+          ${a.mcps.map(m => `<span class="pill">mcp__${m}__*</span>`).join("")}
+        </div>
+        <div class="card guardrails">
+          <h3>Guardrails</h3>
+          <ul>${a.guardrails.map(g => `<li>${g}</li>`).join("")}</ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="architecture">
+      <h3>Managed-Agent subagent tiers</h3>
+      <div class="tiers">
+        ${a.tiers.map(t => `
+          <div class="tier">
+            <div class="tier-name">
+              ${t.name}
+              ${t.lock ? '<span class="lock">🔒 untrusted reader</span>' : ""}
+              ${t.write ? '<span class="write">✎ sole Write-holder</span>' : ""}
+            </div>
+            <div class="tier-meta">
+              ${t.role}<br/>
+              <code>${t.tools}</code> · MCP: <code>${t.mcp}</code>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    </div>
+  `;
+
+  document.querySelectorAll(".agent-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.slug === a.slug);
+  });
+}
+
+function selectAgent(slug) {
+  const a = AGENTS.find(x => x.slug === slug);
+  if (a) renderAgent(a);
+}
+
+renderSidebar();
+selectAgent("pitch-agent");
+</script>
+</body>
+</html>
